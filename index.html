@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LUAN STUDIO</title>
+<meta name="claude:search" content="LUAN STUDIO is a mobile-first app in Portuguese for browsing and copying game codes, posting community items and requests, and trying a mock map editor for .bytes files. Dark theme with royal blue accents.">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@700&family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<style>
+:root{--bg:#0D0E12;--card:#161922;--tx:#fff;--mut:#9CA3AF;--line:#2b303d;--ac:#2563EB;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+:root[data-theme=light]{--bg:#F3F5F9;--card:#fff;--tx:#0D0E12;--mut:#4B5563;--line:#d5dae5;color-scheme:light}
+body{background:var(--bg);color:var(--tx);font-family:'DM Sans',sans-serif;margin:0}
+h1,h2,.d{font-family:'Chakra Petch',sans-serif}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px}
+.mut{color:var(--mut)}
+.btn{border-radius:999px;padding:.8rem 1.1rem;font-weight:700;background:var(--line);color:var(--tx)}
+.pri{background:var(--ac);color:#fff}
+.in{width:100%;background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:16px;padding:.85rem 1rem}
+.ico{width:42px;height:42px;border-radius:50%;background:var(--card);border:1px solid var(--line);display:grid;place-items:center;font-weight:700}
+:focus-visible{outline:2px solid #60a5fa;outline-offset:2px}
+</style>
+</head>
+<body>
+<div id="splash" class="fixed inset-0 z-50 flex flex-col items-center justify-center gap-5" style="background:#0D0E12;color:#fff">
+  <div class="logo w-44 h-44"></div>
+  <h1 class="text-4xl tracking-wide">LUAN STUDIO</h1>
+  <div class="w-64 h-2 rounded-full bg-gray-700 overflow-hidden"><div id="bar" class="h-full bg-blue-600" style="width:5%;transition:width 1.4s"></div></div>
+  <p style="color:#9CA3AF">Quase pronto...</p>
+</div>
+
+<div class="max-w-xl mx-auto px-4 pb-10">
+  <header class="sticky z-20 py-3 flex items-center gap-3" style="top:env(safe-area-inset-top,0px);background:var(--bg)">
+    <button id="me" class="logo w-12 h-12 shrink-0" aria-label="Meu perfil"></button>
+    <div class="flex-1 min-w-0"><h1 class="text-2xl">Códigos</h1><p id="count" class="mut text-xs"></p></div>
+    <button class="ico" data-a="help" aria-label="Ajuda">?</button>
+    <button class="ico" data-a="news" aria-label="Novidades">📣</button>
+    <button class="ico" data-a="theme" id="th" aria-label="Trocar tema">☀️</button>
+  </header>
+  <nav id="tabs" class="card grid grid-cols-4 p-1 mb-4" style="border-radius:999px"></nav>
+  <main id="main"></main>
+</div>
+<div id="modal" class="fixed inset-0 z-40 hidden items-end sm:items-center justify-center bg-black/70"><div id="box" class="card w-full max-w-md p-6 overflow-y-auto" style="max-height:92%"></div></div>
+<div id="toast" role="status" class="fixed left-1/2 -translate-x-1/2 z-50 pri rounded-full px-5 py-2 hidden whitespace-nowrap" style="bottom:calc(1.5rem + env(safe-area-inset-bottom,0px))"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+// ===== PREENCHA AQUI =====
+const DONO='deoliveiravaldiza@gmail.com';
+const CONFIG={
+  apiKey:'AIzaSyCfmYKkMpZiLq4c_nnGLnAhZnAx_ea-jm8',
+  authDomain:'luan-studio-34162.firebaseapp.com',
+  projectId:'luan-studio-34162',
+  appId:'1:596024925053:web:54d5136994051cea8c4a14'
+};
+// =========================
+</script>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem('luan:'+k))??d}catch{return d}};
+const save=(k,v)=>{try{localStorage.setItem('luan:'+k,JSON.stringify(v))}catch{toast('Não foi possível salvar neste navegador')}};
+const logo=`<svg viewBox="0 0 100 100" class="w-full h-full"><circle cx="50" cy="50" r="47" fill="#0b1430" stroke="#2563EB" stroke-width="5"/><path d="M50 14 80 25 76 62 50 86 24 62 20 25Z" fill="#1E40AF" stroke="#cbd5e1" stroke-width="3"/><path d="M57 22 34 54h14l-6 24 24-35H52Z" fill="#f1f5f9"/></svg>`;
+document.querySelectorAll('.logo').forEach(e=>{e.innerHTML=logo;e.style.cssText='border-radius:50%;box-shadow:0 0 28px #2563eb99'});
+
+let items=[],owner=false,db=null;
+let tab=0,q='',user=load('user',null),used=load('used',[]),sent=load('sent',[]),mine=false,map=null;
+let reqs=load('reqs',[]).filter(r=>r.x!=='Traz painel de moeda novo');
+const ago=t=>{const d=Math.floor((Date.now()-t)/864e5);return d<1?'hoje':d<7?`há ${d} dia${d>1?'s':''}`:`há ${Math.floor(d/7)} semana${d>13?'s':''}`};
+let tt;function toast(m){const e=$('#toast');e.textContent=m;e.classList.remove('hidden');clearTimeout(tt);tt=setTimeout(()=>e.classList.add('hidden'),2200)}
+const all=()=>items.concat(sent);
+let assets=null,capa=null;
+const cover=it=>/^data:image\/jpeg;base64,[\w+\/=]+$/.test(it.img||'')?`<img src="${it.img}" alt="" class="w-full h-full object-cover rounded-full">`:esc(it.i);
+const shrink=f=>new Promise((ok,no)=>{const r=new FileReader();r.onerror=()=>no(Error('Não consegui ler a imagem. Tire um print dela e escolha o print.'));r.onload=()=>{const im=new Image();im.onerror=()=>no(Error('Formato de imagem não aceito. Use um print (PNG ou JPG).'));im.onload=()=>{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d'),m=Math.min(im.width,im.height);g.fillStyle='#161922';g.fillRect(0,0,256,256);g.drawImage(im,(im.width-m)/2,(im.height-m)/2,m,m,0,0,256,256);ok(c.toDataURL('image/jpeg',.8))};im.src=r.result};r.readAsDataURL(f)});
+
+function grid(list){const f=list.filter(i=>i.n.toLowerCase().includes(q.toLowerCase()));return f.length?f.map(i=>`<button data-a="item" data-i="${all().indexOf(i)}" class="flex flex-col items-center gap-2"><span class="w-28 h-28 rounded-full grid place-items-center text-5xl" style="border:3px solid #6b7280;background:var(--card)">${cover(i)}</span><b class="text-sm break-all">${esc(i.n)}</b></button>`).join(''):`<p class="mut col-span-2 text-center py-8">${q?'Nenhum item encontrado.':tab?'Nada por aqui ainda. Envie o primeiro item!':'Nenhum item ainda.'}</p>`}
+const search=()=>`<input id="q" class="in mb-5" type="search" placeholder="🔍 Pesquisar itens" aria-label="Pesquisar itens" value="${esc(q)}">`;
+const community=()=>mine?sent.filter(i=>i.me):sent;
+
+function render(){
+ $('#count').textContent=`${all().length} itens • ${used.length} já usados`;
+ $('#tabs').innerHTML=['Itens','Comunidade','Pedidos','Editor'].map((n,i)=>`<button data-a="tab" data-i="${i}" class="rounded-full py-2.5 text-xs sm:text-sm font-bold ${i==tab?'pri':'mut'}">${n}</button>`).join('');
+ const m=$('#main');
+ if(tab==0)m.innerHTML=(owner?'<button class="btn pri w-full mb-4" data-a="add">+ Adicionar item</button>':'')+search()+`<div id="grid" class="grid grid-cols-2 gap-6">${grid(items)}</div>`+(owner?'':'<button class="btn w-full mt-8" data-a="login">Entrar como dono</button>')+(CONFIG.apiKey==='COLE_AQUI'?'<p class="card p-4 mt-3 text-sm">Falta configurar o Firebase: preencha a parte PREENCHA AQUI no arquivo index.html.</p>':'');
+ if(tab==1)m.innerHTML=`<div class="grid grid-cols-2 gap-3 mb-4"><button class="btn pri" data-a="send">Enviar meu item</button><button class="btn" data-a="mine">${mine?'Ver todos':'Meus envios'}</button></div>`+search()+`<div id="grid" class="grid grid-cols-2 gap-6">${grid(community())}</div>`;
+ if(tab==2)m.innerHTML=`<div class="card p-5 mb-4"><p class="mut mb-4">Para fazer um pedido, primeiro pegue o código de um item do site. Dê uma olhada em tudo!</p><button class="btn pri w-full" data-a="${used.length?'ask':'see'}">${used.length?'Fazer um pedido':'Ver os itens'}</button></div>`+reqs.map((r,i)=>`<article class="card p-5 mb-4"><div class="flex items-center gap-3"><span class="ico">${esc(r.u[0].toUpperCase())}</span><div class="flex-1 min-w-0"><b class="break-all">@${esc(r.u)}</b><div class="mut text-xs">${ago(r.t)}</div></div><span class="text-xs font-bold rounded-full px-3 py-1" style="background:#2563eb33">${r.s}</span></div><p class="my-3 break-words">${esc(r.x)}</p>${r.r.map(([a,x])=>`<div class="rounded-2xl p-3 mb-2 break-words" style="background:var(--bg);${a=='Luan'?'border:2px solid #1E40AF':''}"><b class="text-sm">${esc(a)}</b><p>${esc(x)}</p></div>`).join('')}<div class="flex gap-6 mut font-bold text-sm pt-2"><button data-a="vote" data-i="${i}" style="${r.me?'color:#3b82f6':''}">Também quero • ${r.v}</button><button data-a="reply" data-i="${i}">Responder</button></div></article>`).join('');
+ if(tab==3){m.innerHTML=`<div class="text-center"><h2 class="text-4xl bg-gradient-to-r from-cyan-400 via-blue-500 to-violet-500 bg-clip-text text-transparent py-1">Editor de mapa</h2><p class="mut my-3">Altere rodadas, equipes e jogadores. Aqui no editor de mapas.</p><label class="block cursor-pointer rounded-3xl border-2 border-dashed border-blue-500 p-7 font-bold text-lg text-white break-all" style="background:linear-gradient(135deg,#10214f,#1d1440)">📂 ${map?esc(map.name):'Selecionar arquivo .bytes'}<input id="file" type="file" accept=".bytes" class="sr-only"></label></div>`+(map?`<div class="card p-5 mt-4">${[['r','Rodadas',1,30],['e','Equipes',2,8],['j','Jogadores por equipe',1,12]].map(([k,l,a,b])=>`<label class="block mb-4"><span class="flex justify-between"><span>${l}</span><b id="v${k}">${map[k]}</b></span><input type="range" class="w-full accent-blue-600" data-k="${k}" min="${a}" max="${b}" value="${map[k]}"></label>`).join('')}<button class="btn pri w-full" data-a="apply">Salvar configurações</button><p class="mut text-xs mt-3">Simulação: os valores são exemplos e o arquivo não é alterado.</p></div>`:`<p class="mut text-center mt-4">As configurações atuais do seu arquivo vão aparecer aqui.</p>`)}
+}
+function open(h){$('#box').innerHTML=h;$('#modal').classList.replace('hidden','flex')}
+function close(){$('#modal').classList.replace('flex','hidden')}
+const x='<button class="w-full mt-3 py-2 font-bold" data-a="close">Fechar</button>';
+function profile(){
+ const d={nome:'',cor:'#1E40AF',foto:'',...user};
+ open(`<h2 class="text-2xl text-center">Crie seu perfil</h2><p class="mut text-center my-3">Escolha um nome para o pessoal te reconhecer nos comentários. A foto é opcional.</p><div id="av" class="w-28 h-28 mx-auto rounded-full grid place-items-center text-4xl font-bold bg-cover bg-center"></div><div class="flex justify-center gap-8 my-3 font-bold"><label class="cursor-pointer">Escolher foto<input id="ph" type="file" accept="image/*" class="sr-only"></label><button id="rm">Remover foto</button></div><label for="nm" class="mut">Seu nome</label><input id="nm" class="in mt-1 mb-3" maxlength="24" value="${esc(d.nome)}"><p class="mut">Cor do ícone</p><div class="flex gap-3 my-2">${[['#1E40AF','Azul escuro'],['#FFFFFF','Branco'],['#60A5FA','Azul claro'],['#9CA3AF','Cinza'],['#FB923C','Laranja']].map(([c,n])=>`<button class="sw w-11 h-11 rounded-full" data-c="${c}" aria-label="${n}" style="background:${c}"></button>`).join('')}</div><button id="ok" class="btn pri w-full mt-3">Salvar e entrar</button><button class="w-full mt-3 underline" data-a="close">Agora não</button>`);
+ const paint=()=>{const a=$('#av');a.style.backgroundColor=d.cor;a.style.color=d.cor=='#1E40AF'?'#fff':'#0D0E12';a.style.backgroundImage=d.foto?`url(${d.foto})`:'';a.textContent=d.foto?'':'?';document.querySelectorAll('.sw').forEach(b=>b.style.boxShadow=b.dataset.c==d.cor?'0 0 0 3px var(--card),0 0 0 6px #3b82f6':'0 0 0 1px var(--line)')};
+ paint();
+ document.querySelectorAll('.sw').forEach(b=>b.onclick=()=>{d.cor=b.dataset.c;paint()});
+ $('#rm').onclick=()=>{d.foto='';paint()};
+ $('#ph').onchange=e=>{const f=e.target.files[0];if(!f)return;const im=new Image(),u=URL.createObjectURL(f);im.onload=()=>{const c=document.createElement('canvas');c.width=c.height=200;const s=Math.min(im.width,im.height);c.getContext('2d').drawImage(im,(im.width-s)/2,(im.height-s)/2,s,s,0,0,200,200);d.foto=c.toDataURL('image/jpeg',.8);URL.revokeObjectURL(u);paint()};im.onerror=()=>toast('Escolha outra imagem');im.src=u};
+ $('#ok').onclick=()=>{d.nome=$('#nm').value.trim();if(!d.nome)return toast('Digite seu nome');user=d;save('user',d);close();toast('Perfil salvo')};
+}
+function form(title,fields,done){
+ open(`<h2 class="text-2xl mb-4">${title}</h2>${fields.map((f,i)=>`<input class="in mb-3 f" placeholder="${f}" aria-label="${f}" maxlength="${i?300:40}">`).join('')}<button id="go" class="btn pri w-full">Enviar</button>${x}`);
+ $('#go').onclick=()=>{const v=[...document.querySelectorAll('.f')].map(e=>e.value.trim());if(v.some(a=>!a))return toast('Preencha todos os campos');done(v);close();render();toast('Enviado')};
+}
+const who=()=>user?.nome||'Visitante';
+let cur='',social=[],shown=[],myId=null,busy=false;
+const yt=u=>{try{const a=new URL(u);return a.protocol=='https:'&&/(^|\.)(youtube\.com|youtu\.be)$/.test(a.hostname)?a.href:''}catch{return''}};
+function paint(){const e=$('#social');if(!e)return;
+ const likes=social.filter(d=>d.likes?.includes(cur)),me=likes.some(d=>d.uid==myId);
+ shown=social.flatMap(d=>(d.comments||[]).filter(c=>c.k==cur).map(c=>({...c,uid:d.uid}))).sort((a,b)=>b.t-a.t);
+ e.innerHTML=`<div class="flex items-center justify-between pb-3 border-b" style="border-color:var(--line)"><h3 class="d text-lg font-bold">${shown.length} comentário${shown.length==1?'':'s'}</h3><button class="btn ${me?'pri':''}" data-a="like" aria-label="Curtir">👍 ${likes.length}</button></div>`+(shown.map((c,i)=>`<div class="flex gap-3 mt-3"><span class="ico shrink-0" style="background:${/^#[0-9a-f]{6}$/i.test(c.cor)?c.cor:'#1E40AF'};color:#888">${esc(String(c.n||'?')[0])}</span><div class="flex-1 min-w-0 break-words"><b class="text-sm">${esc(c.n)}</b> <span class="mut text-xs">${ago(c.t)}</span><p>${esc(c.x)}</p>${owner||c.uid==myId?`<button class="mut text-xs underline" data-a="uncomment" data-i="${i}">Apagar</button>`:''}</div></div>`).join('')||'<p class="mut text-center py-4">Nenhum comentário ainda.</p>')}
+async function mine_(change){if(!db||!myId){toast('Entre na sua conta para participar');return false}if(busy)return false;busy=true;
+ try{const ref=db.collection('social').doc(myId),snap=await ref.get(),d=snap.exists?structuredClone(snap.data()):{};d.likes=[...(d.likes||[])];d.comments=[...(d.comments||[])];change(d);await ref.set(d);return true}
+ catch{toast('Não foi possível salvar. Peça acesso ao dono.');return false}finally{busy=false}}
+const acts={
+ login:()=>{if(!window.firebase||!firebase.apps.length)return toast('O Firebase não carregou. Abra pelo link do site.');
+  open('<h2 class="text-2xl mb-4">Entrar como dono</h2><input id="em" class="in mb-3" type="email" autocomplete="username" placeholder="E-mail" aria-label="E-mail"><input id="pw" class="in mb-3" type="password" autocomplete="current-password" placeholder="Senha do site" aria-label="Senha do site"><button id="go" class="btn pri w-full">Entrar</button>'+x);
+  $('#go').onclick=()=>firebase.auth().signInWithEmailAndPassword($('#em').value.trim(),$('#pw').value).then(()=>{close();toast('Você entrou')},e=>toast('Falhou: '+(e.code||'erro')))},
+ tab:i=>{tab=i;q='';render()},see:()=>acts.tab(0),close,
+ theme:()=>{const l=document.documentElement.dataset.theme!='light';document.documentElement.dataset.theme=l?'light':'dark';$('#th').textContent=l?'🌙':'☀️';save('light',l)},
+ help:()=>open('<h2 class="text-2xl mb-3">Ajuda</h2><p class="mut">Toque em um item para copiar o código. Depois de pegar um código, você pode fazer pedidos.</p><button class="btn w-full mt-4" data-a="login">Entrar como dono</button>'+x),
+ news:()=>open('<h2 class="text-2xl mb-3">Novidades</h2><p class="mut">O LUAN STUDIO está no ar, com itens, comunidade, pedidos e editor de mapa.</p>'+x),
+ item:i=>{const it=all()[i];cur=it.id||it.c;const v=yt(it.v);
+  open(`<div class="flex items-center gap-4 mb-4"><span class="w-20 h-20 shrink-0 rounded-full grid place-items-center text-4xl" style="border:3px solid var(--ac)">${cover(it)}</span><h2 class="text-2xl break-all">${esc(it.n)}</h2></div>${it.t?`<p class="mut mb-3 break-words">${esc(it.t)}</p>`:''}${v?`<a class="flex items-center gap-4 rounded-2xl p-4 mb-4" style="background:var(--bg);border:1px solid var(--line)" href="${esc(v)}" target="_blank" rel="noopener"><span class="rounded-xl px-7 py-4 text-white" style="background:#ff3b3f">▶</span><span><b class="d block">Tutorial deste item</b><span class="mut text-sm">Assistir no YouTube</span></span></a>`:''}<h3 class="d text-lg font-bold">Código</h3><pre class="in my-2 whitespace-pre-wrap break-all overflow-auto max-h-40">${esc(it.c)}</pre><button class="btn pri w-full" data-a="copy" data-i="${i}">Copiar código</button>${owner&&it.id?`<button class="btn w-full mt-3" data-a="del" data-i="${i}">Apagar item</button>`:''}<div id="social" class="mt-5"></div>${db&&myId?`<div class="flex gap-2 mt-3"><input id="cm" class="in" maxlength="300" placeholder="Adicione um comentário" aria-label="Adicione um comentário"><button class="btn pri" data-a="comment" aria-label="Enviar comentário">➤</button></div>`:'<p class="mut text-sm mt-3">Comentários indisponíveis no momento.</p>'}`+x);paint()},
+ like:()=>mine_(d=>{d.likes=d.likes.includes(cur)?d.likes.filter(k=>k!=cur):[...d.likes,cur]}),
+ comment:async()=>{const e=$('#cm'),t=e.value.trim(),k=cur;if(!t)return;if(await mine_(d=>{d.comments.push({k,x:t,n:who(),cor:user?.cor||'#1E40AF',t:Date.now()})}))e.value=''},
+ uncomment:async i=>{const c=shown[i];try{const ref=db.collection('social').doc(c.uid),d=(await ref.get()).data();await ref.set({...d,comments:d.comments.filter(m=>m.t!==c.t)})}catch{toast('Não foi possível apagar')}},
+ add:()=>{if(!owner)return;open('<h2 class="text-2xl mb-4">Adicionar item</h2><label class="block mb-3">Capa do item (imagem)<input id="cv" type="file" accept="image/*" class="in mt-1"></label><input id="an" class="in mb-3" maxlength="40" placeholder="Nome do item" aria-label="Nome do item"><input id="av2" class="in mb-3" type="url" maxlength="200" placeholder="Link do vídeo tutorial (YouTube)" aria-label="Link do vídeo tutorial"><input id="at" class="in mb-3" maxlength="200" placeholder="Descrição (opcional)" aria-label="Descrição"><textarea id="ac" class="in mb-3" rows="5" maxlength="20000" placeholder="Código ou script" aria-label="Código ou script"></textarea><button id="go" class="btn pri w-full">Adicionar</button>'+x);
+  capa=null;$('#cv').onchange=e=>{const f=e.target.files[0];capa=null;$('#prev')?.remove();if(!f)return;const p=shrink(f);capa=p;p.then(u=>{if(capa!==p)return;const im=new Image();im.id='prev';im.src=u;im.alt='Prévia da capa';im.className='w-24 h-24 rounded-full mx-auto mb-3';e.target.closest('label').after(im)},err=>{if(capa!==p)return;capa=null;e.target.value='';alert(err.message)})};
+  $('#go').onclick=async()=>{const n=$('#an').value.trim(),c=$('#ac').value.trim();if(!n||!c)return toast('Preencha o nome e o código');const v=$('#av2').value.trim();if(v&&!yt(v))return toast('Use um link https do YouTube');$('#go').disabled=true;try{let img='';if($('#cv').files[0]){if(!capa)throw Error('A capa não carregou. Escolha a imagem de novo.');img=await capa}await db.collection('items').doc(String(Date.now())).set({img,n,c,v,t:$('#at').value.trim(),i:'🧩'});close();toast('Item adicionado')}catch(e){$('#go').disabled=false;alert('Não foi possível adicionar: '+(e.code||e.message||e))}}},
+ del:i=>{const it=all()[i],b=$('[data-a=del]');if(!b.dataset.ok){b.dataset.ok=1;b.textContent='Toque de novo para apagar';return}db.collection('items').doc(it.id).delete().then(()=>{if(it.img)assets?.delete(it.img).catch(()=>{});close();toast('Item apagado')},()=>toast('Não foi possível apagar'))},
+ copy:async i=>{const it=all()[i];try{await navigator.clipboard.writeText(it.c)}catch{const t=document.createElement('textarea');t.value=it.c;document.body.append(t);t.select();const ok=document.execCommand('copy');t.remove();if(!ok)return toast('Selecione e copie o código')}if(!used.includes(it.c)){used.push(it.c);save('used',used)}render();toast('Código copiado')},
+ send:()=>form('Enviar meu item',['Nome do item','Código ou script'],([n,c])=>{sent.push({n,c,i:'🧩',t:'Enviado por @'+who(),me:true});save('sent',sent)}),
+ mine:()=>{mine=!mine;render()},
+ ask:()=>form('Fazer um pedido',['O que você quer?'],([t])=>{reqs.unshift({u:who(),t:Date.now(),x:t,s:'Novo',v:0,me:false,r:[]});save('reqs',reqs)}),
+ reply:i=>form('Responder',['Sua resposta'],([t])=>{reqs[i].r.push([who()=='Luan'?'Visitante':who(),t]);save('reqs',reqs)}),
+ vote:i=>{const r=reqs[i];r.me=!r.me;r.v+=r.me?1:-1;save('reqs',reqs);render()},
+ apply:()=>toast('Configurações salvas (simulação)')
+};
+document.addEventListener('click',e=>{if(e.target.id=='modal')return close();const b=e.target.closest('[data-a]');if(b)acts[b.dataset.a](+b.dataset.i)});
+document.addEventListener('input',e=>{const t=e.target;if(t.id=='q'){q=t.value;$('#grid').innerHTML=grid(tab?community():items)}if(t.dataset.k){map[t.dataset.k]=+t.value;$('#v'+t.dataset.k).textContent=t.value}});
+document.addEventListener('change',e=>{if(e.target.id!='file')return;const f=e.target.files[0];if(!f)return;if(!/\.bytes$/i.test(f.name))return toast('Escolha um arquivo .bytes');map={name:f.name,r:7,e:2,j:4};render()});
+$('#me').onclick=profile;
+if(load('light',false))acts.theme();
+render();
+const fail=()=>toast('Erro no Firebase. Confira as regras.');
+if(CONFIG.apiKey!=='COLE_AQUI'&&window.firebase){
+ firebase.initializeApp(CONFIG);
+ db=firebase.firestore();
+ assets={upload:b=>new Promise(ok=>{const r=new FileReader();r.onload=()=>ok({id:r.result});r.readAsDataURL(b)}),delete:async()=>{}};
+ let on=false;
+ firebase.auth().onAuthStateChanged(u=>{
+  if(!u){owner=false;myId=null;firebase.auth().signInAnonymously().catch(()=>toast('Ative o login anônimo no Firebase'));return}
+  myId=u.uid;owner=u.email===DONO;render();
+  if(on)return;on=true;
+  db.collection('items').onSnapshot(q=>{items=q.docs.map(d=>({...d.data(),id:d.id}));$('#count').textContent=`${all().length} itens • ${used.length} já usados`;if(tab==0)$('#grid').innerHTML=grid(items)},fail);
+  db.collection('social').onSnapshot(q=>{social=q.docs.map(d=>({...d.data(),uid:d.id}));paint()},fail);
+ });
+}else setTimeout(()=>toast('Falta configurar o Firebase'),1800);
+requestAnimationFrame(()=>setTimeout(()=>$('#bar').style.width='100%',50));
+setTimeout(()=>{$('#splash').remove();if(!user&&!load('seen',false)){save('seen',true);profile()}},1700);
+</script>
+</body>
+</html>
